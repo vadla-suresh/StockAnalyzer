@@ -1,0 +1,19 @@
+# Secrets - NEVER upload!
+.env
+*.pem
+*.key
+
+# Python caches
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Temporary yfinance cache (SQLite DB itself IS kept so self-learning & scans persist on Cloud!)
+data/yf_cache/
+data/*.db-wal
+data/*.db-shm
+
+# Local OS junk
+.DS_Store
+Thumbs.db

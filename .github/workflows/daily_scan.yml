@@ -1,0 +1,72 @@
+name: Daily NSE Market Scan & Self-Learn
+
+on:
+  schedule:
+    # 08:40 AM IST (Mon-Fri) -> Pre-market watchlist
+    - cron: "10 3 * * 1-5"
+    # 09:45 AM IST (Mon-Fri) -> Live Gap-Down Reclaim check
+    - cron: "15 4 * * 1-5"
+    # 04:30 PM IST (Mon-Fri) -> Post-market grading, self-learn & Safe Hold update
+    - cron: "0 11 * * 1-5"
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "Scan mode to run manually"
+        required: false
+        default: "full"
+        type: choice
+        options: [full, morning, post_open, evening]
+
+permissions:
+  contents: write
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: python -m pip install --upgrade pip && pip install -r requirements.txt
+
+      - name: Choose scan mode based on schedule
+        id: pick_mode
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "mode=${{ inputs.mode }}" >> "$GITHUB_OUTPUT"
+          elif [ "${{ github.event.schedule }}" = "10 3 * * 1-5" ]; then
+            echo "mode=morning" >> "$GITHUB_OUTPUT"
+          elif [ "${{ github.event.schedule }}" = "15 4 * * 1-5" ]; then
+            echo "mode=post_open" >> "$GITHUB_OUTPUT"
+          else
+            echo "mode=evening" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Run market scan & send Telegram/Email alerts
+        env:
+          CAPITAL_INR: ${{ secrets.CAPITAL_INR || '10000' }}
+          INTRADAY_LEVERAGE: ${{ secrets.INTRADAY_LEVERAGE || '5.0' }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_APP_PASSWORD: ${{ secrets.SMTP_APP_PASSWORD }}
+          EMAIL_TO: ${{ secrets.EMAIL_TO }}
+          ENABLE_GEMINI_BRIEF: "0"
+        run: python run_cli.py --mode "${{ steps.pick_mode.outputs.mode }}"
+
+      - name: Save updated database & daily reports (keeps self-learning history!)
+        run: |
+          git config user.name "StockAnalyzer Bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add data/stock_analyzer.db reports/
+          git diff --cached --quiet || git commit -m "Auto scan $(date -u +'%Y-%m-%d %H:%M UTC') [${{ steps.pick_mode.outputs.mode }}]"
+          git push
